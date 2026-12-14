@@ -63,6 +63,10 @@ export default {
     // rs-speedrun: shut the server down at the end of the tick a player reaches this
     // total level. 'max' means 99 in every stat; unset or 0 turns the check off.
     STOP_AT_TOTAL_LEVEL: process.env.STOP_AT_TOTAL_LEVEL ?? '',
+    // rs-speedrun: browsers only watch. A browser login attaches to the player as a
+    // view-only second client and the headless client keeps playing; /gateway refuses
+    // browsers so the page can't take the bot's gateway session.
+    BROWSER_VIEW_ONLY: tryParseBoolean(process.env.BROWSER_VIEW_ONLY, false),
     HISCORES_HIDDEN_NAMES: (process.env.HISCORES_HIDDEN_NAMES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
     BANNED_USERNAME_WORDS: (process.env.BANNED_USERNAME_WORDS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 };

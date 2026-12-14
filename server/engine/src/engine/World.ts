@@ -1040,6 +1040,22 @@ class World {
                 continue;
             }
 
+            // rs-speedrun: a view-only browser watches the player already in the
+            // world; it never takes the session, reconnect or not
+            if (player instanceof NetworkPlayer && player.client.viewOnly) {
+                const target = this.getPlayerByUsername(player.username);
+                if (target instanceof NetworkPlayer && isClientConnected(target)) {
+                    target.attachViewer(player.client);
+                    target.addSessionLog(LoggerEventType.ENGINE, 'View-only client attached', player.client.uuid);
+                    console.log(`[rs-speedrun] view-only client attached to ${target.username} at tick ${this.currentTick}`);
+                } else {
+                    // nothing to watch yet: "could not complete login", try again later
+                    player.client.send(Uint8Array.from([13]));
+                    player.client.close();
+                }
+                continue;
+            }
+
             // reconnect a new socket with player in the world
             if (player.reconnecting) {
                 for (const other of this.playerLoop.all()) {
@@ -1959,6 +1975,9 @@ class World {
         }
 
         console.warn(`[LOGOUT DEBUG] Server removePlayer() called for ${player.username}`);
+        if (player instanceof NetworkPlayer) {
+            player.closeViewers();
+        }
         if (isClientConnected(player)) {
             player.logout();
             player.client.close();

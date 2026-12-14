@@ -32,6 +32,11 @@ export function handleWebSocketUpgrade(
 
     // Gateway SDK WebSocket proxy endpoint
     if (url.pathname === '/gateway' || url.pathname === '/gateway/') {
+        // view-only browsers must not register as the bot: the gateway would ask the
+        // headless client to disconnect. SDK scripts connect to the gateway directly.
+        if (Environment.BROWSER_VIEW_ONLY) {
+            return new Response('gateway proxy disabled (BROWSER_VIEW_ONLY)', { status: 403 });
+        }
         const upgraded = server.upgrade(req, {
             data: {
                 client: new WSClientSocket(),
@@ -70,9 +75,13 @@ export function handleWebSocketUpgrade(
 
     // Regular client WebSocket
     if (url.pathname === '/' || url.pathname === '/bot' || url.pathname === '/bot/') {
+        const client = new WSClientSocket();
+        // Browsers always send Origin on a websocket handshake; Bun's client (the
+        // headless runner) doesn't.
+        client.viewOnly = Environment.BROWSER_VIEW_ONLY && req.headers.has('origin');
         const upgraded = server.upgrade(req, {
             data: {
-                client: new WSClientSocket(),
+                client,
                 remoteAddress: getIp(req)
             }
         });

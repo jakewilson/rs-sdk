@@ -688,6 +688,54 @@ export default class Player extends PathingEntity {
         }
     }
 
+    // rs-speedrun: what a fresh client needs to draw this player, sent without
+    // changing game state (onTakeover closes modals and resets movement). Used for
+    // view-only clients, see NetworkPlayer.attachViewer.
+    writeClientState() {
+        this.write(new ChatFilterSettings(this.publicChat, this.privateChat, this.tradeDuel));
+        if (Environment.friend.enabled) {
+            this.write(new FriendlistLoaded(1));
+        } else {
+            this.write(new FriendlistLoaded(2));
+            this.write(new UpdateIgnoreList([]));
+        }
+        this.write(new UpdatePid(this.slot, this.members));
+        this.write(new ResetClientVarCache());
+        for (let varp = 0; varp < this.vars.length; varp++) {
+            const type = VarPlayerType.get(varp);
+            const value = this.vars[varp];
+            if (type.transmit) {
+                this.writeVarp(varp, value);
+            }
+        }
+        if (World.isPendingShutdown) {
+            this.write(new UpdateRebootTimer(World.shutdownTicksRemaining));
+        }
+        for (let i = 0; i < this.tabs.length; i++) {
+            this.write(new IfSetTab(this.tabs[i], i));
+        }
+        for (let i = 0; i < this.stats.length; i++) {
+            this.write(new UpdateStat(i, this.stats[i], this.levels[i]));
+        }
+        this.write(new UpdateRunEnergy(this.runenergy));
+        this.write(new ResetAnims());
+        for (let op = 0; op < this.playerOps.length; op++) {
+            const entry = this.playerOps[op];
+            if (entry) {
+                this.write(new SetPlayerOp(op, entry.value, entry.primary));
+            }
+        }
+        this.write(new MinimapToggle(this.minimapState));
+        if (World.gameMap.isMulti(CoordGrid.packCoord(this.level, (this.x >> 3) << 3, (this.z >> 3) << 3))) {
+            this.write(new SetMultiway(true));
+        }
+        // camera, quest list, bonuses, weapon tab, music: client packets only
+        const sync = ScriptProvider.getByName('[proc,login_client_sync]');
+        if (sync) {
+            ScriptRunner.execute(ScriptRunner.init(sync, this, null, [this.tabs[0] !== -1 ? 1 : 0]));
+        }
+    }
+
     triggerMapzone(x: number, z: number) {
         // todo: getByTrigger needs more bits to lookup by coord
         const trigger = ScriptProvider.getByName(`[mapzone,0_${x >> 6}_${z >> 6}]`);
