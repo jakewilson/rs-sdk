@@ -18,7 +18,9 @@ export class PlayerInfoEncoder {
     private readonly buf = new Packet(5000);
     private readonly updates = new Packet(5000);
 
-    encode(pos: number, renderer: PlayerRenderer, players: Array<Player | null>, map: ZoneMap, grid: Map<number, number[]>, player: Player, dx: number, dz: number, rebuild: boolean): Uint8Array {
+    // fresh: the observer is a client that has not seen this player yet (rs-speedrun
+    // view-only client), so the local player is placed and sent in full
+    encode(pos: number, renderer: PlayerRenderer, players: Array<Player | null>, map: ZoneMap, grid: Map<number, number[]>, player: Player, dx: number, dz: number, rebuild: boolean, fresh: boolean = false): Uint8Array {
         const build = player.build;
 
         if (rebuild || dx > build.viewDistance || dz > build.viewDistance) {
@@ -33,7 +35,7 @@ export class PlayerInfoEncoder {
         this.updates.bitPos = 0;
 
         this.buf.bits();
-        const bytes1 = this.writeLocalPlayer(renderer, player);
+        const bytes1 = fresh ? this.writeFreshLocalPlayer(renderer, player) : this.writeLocalPlayer(renderer, player);
         const bytes2 = this.writePlayers(players, renderer, player, bytes1 + pos);
         this.writeNewPlayers(map, players, renderer, grid, player, bytes2);
 
@@ -62,6 +64,20 @@ export class PlayerInfoEncoder {
             this.idle();
         }
         return length;
+    }
+
+    // a teleport onto the tile the player is on, with the blocks a new observer of
+    // another player gets (appearance, face entity, face coord) plus this tick's
+    private writeFreshLocalPlayer(renderer: PlayerRenderer, player: Player): number {
+        this.buf.pbit(1, 1);
+        this.buf.pbit(2, 3);
+        this.buf.pbit(2, player.coord.y());
+        this.buf.pbit(7, player.coord.x() - (((player.origin.x() >> 3) - 6) << 3));
+        this.buf.pbit(7, player.coord.z() - (((player.origin.z() >> 3) - 6) << 3));
+        this.buf.pbit(1, 1);
+        this.buf.pbit(1, 1);
+        this.lowdefinition(renderer, player, player);
+        return renderer.lowdefinitions(player.pid) + renderer.highdefinitions(player.pid);
     }
 
     private writePlayers(players: Array<Player | null>, renderer: PlayerRenderer, player: Player, bytesStart: number): number {
@@ -193,6 +209,9 @@ export class PlayerInfoEncoder {
     private lowdefinition(renderer: PlayerRenderer, player: Player, other: Player): void {
         const pid = other.pid;
         let masks = other.masks;
+        if (player.pid === other.pid) {
+            masks &= ~PlayerInfoProt.CHAT;
+        }
 
         if (other.lastAppearance !== -1 && !player.build.hasAppearance(pid, other.lastAppearance >>> 0)) {
             player.build.saveAppearance(pid, other.lastAppearance >>> 0);
@@ -309,7 +328,7 @@ export class NpcInfoEncoder {
             const other = npcs[nid];
             if (!other || other.nid === -1 || other.tele || other.coord.y() !== player.coord.y() || !CoordGrid.withinDistanceSw(player.coord, other.coord, BuildArea.PREFERRED_VIEW_DISTANCE) || !other.active) {
                 this.remove(player, nid);
-                if (other) {
+                if (other && player.build.countsObservers) {
                     other.observers = Math.max(other.observers - 1, 0);
                 }
                 continue;
@@ -352,7 +371,9 @@ export class NpcInfoEncoder {
             }
 
             this.add(renderer, player, other, other.nid, other.ntype, other.coord.x() - player.coord.x(), other.coord.z() - player.coord.z(), other.jump);
-            other.observers += 1;
+            if (player.build.countsObservers) {
+                other.observers += 1;
+            }
             bytes += length + 1;
         }
     }

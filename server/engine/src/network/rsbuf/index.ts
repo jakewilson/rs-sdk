@@ -6,6 +6,7 @@ import { Player, Chat, ExactMove } from './player.js';
 import { NpcInfoProt, PlayerInfoProt } from './prot.js';
 import { NpcRenderer, PlayerRenderer } from './renderer.js';
 import { Visibility } from './visibility.js';
+import { BuildArea } from './build.js';
 
 const PLAYERS: Array<Player | null> = Array<Player | null>(2048).fill(null);
 const PLAYER_GRID = new Map<number, number[]>();
@@ -125,7 +126,34 @@ export function computePlayer(
     }
 }
 
-export function playerInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean): Uint8Array {
+// rs-speedrun: what a view-only client of a player has been told, kept apart from
+// the playing client's build so each socket gets its own player and npc info and
+// attaching a viewer leaves the playing client's stream alone. It never counts as
+// an npc observer.
+export class ViewBuild {
+    readonly build = new BuildArea();
+    fresh = true;
+
+    constructor() {
+        this.build.countsObservers = false;
+    }
+}
+
+// encode against a viewer's build instead of the player's own
+function withBuild<T>(player: Player, view: ViewBuild | undefined, encode: () => T): T {
+    if (!view) {
+        return encode();
+    }
+    const own = player.build;
+    player.build = view.build;
+    try {
+        return encode();
+    } finally {
+        player.build = own;
+    }
+}
+
+export function playerInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean, view?: ViewBuild): Uint8Array {
     if (pid === -1) {
         return new Uint8Array(0);
     }
@@ -135,7 +163,11 @@ export function playerInfo(pos: number, pid: number, dx: number, dz: number, reb
         return new Uint8Array(0);
     }
 
-    return PLAYER_INFO.encode(pos, PLAYER_RENDERER, PLAYERS, ZONE_MAP, PLAYER_GRID, player, dx, dz, rebuild);
+    const fresh = view?.fresh ?? false;
+    if (view) {
+        view.fresh = false;
+    }
+    return withBuild(player, view, () => PLAYER_INFO.encode(pos, PLAYER_RENDERER, PLAYERS, ZONE_MAP, PLAYER_GRID, player, dx, dz, rebuild, fresh));
 }
 
 export function addPlayer(pid: number): void {
@@ -247,7 +279,7 @@ export function computeNpc(
     NPC_RENDERER.computeInfo(npc);
 }
 
-export function npcInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean): Uint8Array {
+export function npcInfo(pos: number, pid: number, dx: number, dz: number, rebuild: boolean, view?: ViewBuild): Uint8Array {
     if (pid === -1) {
         return new Uint8Array(0);
     }
@@ -257,7 +289,7 @@ export function npcInfo(pos: number, pid: number, dx: number, dz: number, rebuil
         return new Uint8Array(0);
     }
 
-    return NPC_INFO.encode(pos, NPC_RENDERER, NPCS, ZONE_MAP, player, dx, dz, rebuild);
+    return withBuild(player, view, () => NPC_INFO.encode(pos, NPC_RENDERER, NPCS, ZONE_MAP, player, dx, dz, rebuild));
 }
 
 export function addNpc(nid: number, ntype: number): void {

@@ -1,5 +1,4 @@
 import * as rsbuf from '#/network/rsbuf/index.js';
-import { PlayerInfoProt } from '#/network/rsbuf/index.js';
 
 import InvType from '#/cache/config/InvType.js';
 import { CoordGrid } from '#/engine/CoordGrid.js';
@@ -22,6 +21,7 @@ import IfOpenSide from '#/network/game/server/model/IfOpenSide.js';
 import Logout from '#/network/game/server/model/Logout.js';
 import NpcInfo from '#/network/game/server/model/NpcInfo.js';
 import PlayerInfo from '#/network/game/server/model/PlayerInfo.js';
+import RebuildNormal from '#/network/game/server/model/RebuildNormal.js';
 import SetMultiway from '#/network/game/server/model/SetMultiway.js';
 import UpdateInvFull from '#/network/game/server/model/UpdateInvFull.js';
 import UpdateInvPartial from '#/network/game/server/model/UpdateInvPartial.js';
@@ -45,10 +45,13 @@ export class NetworkPlayer extends Player {
     userPath: number[] = [];
     opcalled: boolean = false;
 
-    // rs-speedrun (BROWSER_VIEW_ONLY): sockets that get every packet this player's
-    // client gets and whose input is thrown away. `client` keeps playing.
-    viewers: ClientSocket[] = [];
-    // while set, write() goes to this socket only (state a new viewer needs)
+    // rs-speedrun (BROWSER_VIEW_ONLY): clients that watch this player. Their input is
+    // thrown away and `client` keeps playing. Each gets every packet `client` gets,
+    // except player info, npc info and zone updates, which are encoded per socket from
+    // what that socket has been told, so a viewer attaching or leaving never changes
+    // what `client` sees.
+    viewers: Viewer[] = [];
+    // while set, write() goes to this socket only
     private writeOnly: ClientSocket | null = null;
 
     constructor(username: string, username37: bigint, hash64: bigint, client: ClientSocket) {
@@ -64,9 +67,9 @@ export class NetworkPlayer extends Player {
         this.opcalled = false;
 
         if (this.viewers.length > 0) {
-            this.viewers = this.viewers.filter(viewer => viewer.state === 1);
+            this.viewers = this.viewers.filter(viewer => viewer.socket.state === 1);
             for (const viewer of this.viewers) {
-                viewer.in.pos = 0; // a viewer never acts
+                viewer.socket.in.pos = 0; // a viewer never acts
             }
         }
 
@@ -210,9 +213,24 @@ export class NetworkPlayer extends Player {
 
         this.writeTo(this.client, message);
         for (let i = 0; i < this.viewers.length; i++) {
-            if (this.viewers[i].state === 1) {
-                this.writeTo(this.viewers[i], message);
+            if (this.viewers[i].socket.state === 1) {
+                this.writeTo(this.viewers[i].socket, message);
             }
+        }
+    }
+
+    private liveViewers(): Viewer[] {
+        return this.viewers.filter(viewer => viewer.socket.state === 1);
+    }
+
+    // write() calls made by fn go to this socket only
+    private writeOnlyTo(socket: ClientSocket, fn: () => void): void {
+        const previous = this.writeOnly;
+        this.writeOnly = socket;
+        try {
+            fn();
+        } finally {
+            this.writeOnly = previous;
         }
     }
 
@@ -263,14 +281,19 @@ export class NetworkPlayer extends Player {
     // rs-speedrun: attach a browser that watches this player while `client` keeps
     // playing. Nothing about the game changes: no modal is closed, no script or
     // timer runs, no packet from the viewer is ever read.
-    attachViewer(viewer: ClientSocket): void {
-        viewer.player = this;
-        viewer.state = 1;
-        viewer.send(Uint8Array.from([2, Math.min(this.staffModLevel, 2), 1]));
+    attachViewer(socket: ClientSocket): void {
+        socket.player = this;
+        socket.state = 1;
+        socket.send(Uint8Array.from([2, Math.min(this.staffModLevel, 2), 1]));
+
+        const viewer: Viewer = { socket, view: new rsbuf.ViewBuild(), loadedZones: new Set(), lastBuild: this.buildArea.lastBuild };
         this.viewers.push(viewer);
 
-        this.writeOnly = viewer;
-        try {
+        this.writeOnlyTo(socket, () => {
+            // the map the playing client has loaded. Player and npc info start from
+            // scratch for this socket (viewer.view), and updateZones() sends it every
+            // zone in full on its first pass.
+            this.write(new RebuildNormal(CoordGrid.zone(this.originX), CoordGrid.zone(this.originZ), this.buildArea.mapsquares));
             this.writeClientState();
             if ((this.modalState & ModalState.MAIN) !== ModalState.NONE && (this.modalState & ModalState.SIDE) !== ModalState.NONE) {
                 this.write(new IfOpenMainSide(this.modalMain, this.modalSide));
@@ -284,28 +307,30 @@ export class NetworkPlayer extends Player {
             if (this.overlay !== -1) {
                 this.write(new IfOpenOverlay(this.overlay));
             }
+            this.writeInvsFull();
             this.write(new UpdateRunWeight(Math.trunc(this.runweight / 1000)));
-        } finally {
-            this.writeOnly = null;
-        }
+        });
+    }
 
-        // Player, npc and zone updates are encoded once and sent to every socket, so
-        // the playing client restarts tracking with the viewer: this tick it gets the
-        // same scene again (npcs re-added, its own player placed on the tile it is on).
-        rsbuf.cleanupPlayerBuildArea(this.slot);
-        this.buildArea.clear(true);
-        this.buildArea.rebuildNormal(true);
-        this.refreshInvs();
-        this.masks |= this.entitymask | PlayerInfoProt.APPEARANCE;
-        this.tele = true;
-        this.jump = true;
+    // every inventory the client has, in full. Listeners still waiting for their
+    // first send are left to updateInvs(), which sends them to every socket.
+    private writeInvsFull(): void {
+        for (const listener of this.invListeners) {
+            if (!listener || listener.firstSeen) {
+                continue;
+            }
+            const inv = listener.source === -1 ? World.getInventory(listener.type) : World.getPlayerByUid(listener.source)?.getInventory(listener.type);
+            if (inv) {
+                this.write(new UpdateInvFull(listener.com, inv));
+            }
+        }
     }
 
     closeViewers(): void {
         for (const viewer of this.viewers) {
-            if (viewer.state === 1) {
-                this.writeTo(viewer, new Logout());
-                viewer.close();
+            if (viewer.socket.state === 1) {
+                this.writeTo(viewer.socket, new Logout());
+                viewer.socket.close();
             }
         }
         this.viewers = [];
@@ -364,14 +389,69 @@ export class NetworkPlayer extends Player {
     }
 
     updatePlayers() {
-        this.write(new PlayerInfo(rsbuf.playerInfo(this.client.out.pos, this.slot, Math.abs(this.lastTickX - this.x), Math.abs(this.lastTickZ - this.z), this.lastLevel !== this.level)));
+        const dx = Math.abs(this.lastTickX - this.x);
+        const dz = Math.abs(this.lastTickZ - this.z);
+        const rebuild = this.lastLevel !== this.level;
+        if (this.viewers.length === 0) {
+            this.write(new PlayerInfo(rsbuf.playerInfo(this.client.out.pos, this.slot, dx, dz, rebuild)));
+            return;
+        }
+        this.writeTo(this.client, new PlayerInfo(rsbuf.playerInfo(this.client.out.pos, this.slot, dx, dz, rebuild)));
+        for (const viewer of this.liveViewers()) {
+            this.writeTo(viewer.socket, new PlayerInfo(rsbuf.playerInfo(viewer.socket.out.pos, this.slot, dx, dz, rebuild, viewer.view)));
+        }
     }
 
     updateNpcs() {
-        this.write(new NpcInfo(rsbuf.npcInfo(this.client.out.pos, this.slot, Math.abs(this.lastTickX - this.x), Math.abs(this.lastTickZ - this.z), this.lastLevel !== this.level)));
+        const dx = Math.abs(this.lastTickX - this.x);
+        const dz = Math.abs(this.lastTickZ - this.z);
+        const rebuild = this.lastLevel !== this.level;
+        if (this.viewers.length === 0) {
+            this.write(new NpcInfo(rsbuf.npcInfo(this.client.out.pos, this.slot, dx, dz, rebuild)));
+            return;
+        }
+        this.writeTo(this.client, new NpcInfo(rsbuf.npcInfo(this.client.out.pos, this.slot, dx, dz, rebuild)));
+        for (const viewer of this.liveViewers()) {
+            this.writeTo(viewer.socket, new NpcInfo(rsbuf.npcInfo(viewer.socket.out.pos, this.slot, dx, dz, rebuild, viewer.view)));
+        }
     }
 
     updateZones() {
+        if (this.viewers.length === 0) {
+            this.updateClientZones();
+            return;
+        }
+        this.writeOnlyTo(this.client, () => this.updateClientZones());
+        for (const viewer of this.liveViewers()) {
+            this.writeOnlyTo(viewer.socket, () => this.updateViewerZones(viewer));
+        }
+    }
+
+    // a viewer's zones, tracked like the playing client's but without the fast paths
+    private updateViewerZones(viewer: Viewer) {
+        if (viewer.lastBuild !== this.buildArea.lastBuild) {
+            // the map was rebuilt, which clears the client's zones
+            viewer.loadedZones.clear();
+            viewer.lastBuild = this.buildArea.lastBuild;
+        }
+        const activeZones: Set<number> = this.buildArea.activeZones;
+        for (const zoneIndex of viewer.loadedZones) {
+            if (!activeZones.has(zoneIndex)) {
+                viewer.loadedZones.delete(zoneIndex);
+            }
+        }
+        for (const zoneIndex of activeZones) {
+            const zone: Zone = World.gameMap.getZoneIndex(zoneIndex);
+            if (!viewer.loadedZones.has(zoneIndex)) {
+                zone.writeFullFollows(this);
+                viewer.loadedZones.add(zoneIndex);
+            }
+            zone.writePartialEncloses(this);
+            zone.writePartialFollows(this);
+        }
+    }
+
+    private updateClientZones() {
         const loadedZones: Set<number> = this.buildArea.loadedZones;
         const activeZones: Set<number> = this.buildArea.activeZones;
 
@@ -491,6 +571,15 @@ export class NetworkPlayer extends Player {
         }
     }
 }
+
+// rs-speedrun: a view-only client and what it has been told (see NetworkPlayer.viewers)
+type Viewer = {
+    socket: ClientSocket;
+    view: rsbuf.ViewBuild;
+    loadedZones: Set<number>;
+    // buildArea.lastBuild when loadedZones was last cleared
+    lastBuild: number;
+};
 
 export function isClientConnected(player: Player): player is NetworkPlayer {
     return player instanceof NetworkPlayer && !(player.client instanceof NullClientSocket);

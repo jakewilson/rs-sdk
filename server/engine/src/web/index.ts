@@ -382,7 +382,7 @@ function getRunStatus() {
             level: player.level,
             connected: isClientConnected(player),
             // view-only browser clients watching this player (BROWSER_VIEW_ONLY)
-            viewers: player instanceof NetworkPlayer ? player.viewers.filter(v => v.state === 1).length : 0
+            viewers: player instanceof NetworkPlayer ? player.viewers.filter(v => v.socket.state === 1).length : 0
         });
     }
     return {

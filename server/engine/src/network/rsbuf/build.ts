@@ -62,6 +62,9 @@ export class BuildArea {
     forceViewDistance = false;
     viewDistance = BuildArea.PREFERRED_VIEW_DISTANCE;
     lastResize = 0;
+    // rs-speedrun: false for a view-only client's build (see ViewBuild in index.ts),
+    // so watching never changes Npc.observers, which npc hunting reads
+    countsObservers = true;
 
     cleanup(): void {
         this.players.clear();
