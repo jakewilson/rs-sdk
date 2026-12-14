@@ -110,7 +110,7 @@ export const websocketHandlers = {
         if (ws.data.isAgentProxy) {
             // Always compress negotiated relay sockets, including during busy ticks.
             // Bun preserves uncompressed delivery for clients without the extension.
-            ws.data.agentRelay = new AgentRelay(ws, new WebSocket(`ws://localhost:7780/${ws.data.agentLabel ?? ''}`), () => true);
+            ws.data.agentRelay = new AgentRelay(ws, new WebSocket(`ws://localhost:${process.env.AGENT_PORT || '7780'}/${ws.data.agentLabel ?? ''}`), () => true);
             return;
         }
 

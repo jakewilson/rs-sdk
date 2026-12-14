@@ -2,6 +2,8 @@ import { handleMarket } from './pages/market.js';
 import { register } from 'prom-client';
 import Environment from '#/util/Environment.js';
 import World from '#/engine/World.js';
+import { isClientConnected } from '#/engine/entity/NetworkPlayer.js';
+import { MAX_TOTAL_LEVEL, totalLevel } from '#/engine/entity/PlayerStat.js';
 import { toSafeName } from '#/util/JString.js';
 import { handleClientPage, handleCacheEndpoints } from './pages/client.js';
 import { handleHiscoresPage, handleHiscoresPlayerPage, handleHiscoresOutfitPage, handleHiscoresBankPage, handleHiscoresRunitePage, handleIronmanStatusApi, handleHiscoresJsonApi } from './pages/hiscores.js';
@@ -362,6 +364,31 @@ async function handleRequest(req: Request, server: Bun.Server, url: URL): Promis
 // `fly proxy 8898:8898` or `fly ssh console -C "bun -e 'fetch(\"http://localhost:8898/tickstats\").then(r=>r.text()).then(console.log)'"`.
 let profileRunning = false;
 
+function getRunStatus() {
+    const players = [];
+    for (const player of World.playerLoop.all()) {
+        players.push({
+            username: player.username,
+            playtimeTicks: player.playtime,
+            totalLevel: totalLevel(player.baseLevels),
+            combatLevel: player.combatLevel,
+            x: player.x,
+            z: player.z,
+            level: player.level,
+            connected: isClientConnected(player)
+        });
+    }
+    return {
+        tick: World.currentTick,
+        paused: World.paused,
+        tickRate: World.tickRate,
+        maxTotalLevel: MAX_TOTAL_LEVEL,
+        stopAtTotalLevel: World.stopAtTotalLevel,
+        finished: World.finished,
+        players
+    };
+}
+
 export async function startManagementWeb() {
     Bun.serve({
         port: Environment.WEB_MANAGEMENT_PORT,
@@ -374,6 +401,20 @@ export async function startManagementWeb() {
             }),
             // rolling per-phase cycle timings over the last ~300 ticks
             '/tickstats': () => Response.json({ ...World.getTickStats(), web: getWebStats() }),
+            // rs-speedrun (separate repo, ~/business/rs-speedrun): cheap per-second status poll and pause control
+            '/run/status': () => Response.json(getRunStatus()),
+            '/run/pause': {
+                POST: () => {
+                    World.paused = true;
+                    return Response.json(getRunStatus());
+                }
+            },
+            '/run/resume': {
+                POST: () => {
+                    World.paused = false;
+                    return Response.json(getRunStatus());
+                }
+            },
             '/memory': (req: Request) => Response.json(getMemoryDiagnostics(new URL(req.url).searchParams.has('history'))),
             '/memory/heap': async () => {
                 const { heapStats } = await import('bun:jsc');

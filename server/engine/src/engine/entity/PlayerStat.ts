@@ -52,4 +52,17 @@ export const PlayerStatNameMap: Map<number, string> = new Map(
 
 export const PlayerStatEnabled = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, true];
 
+// 99 in every enabled stat (19 stats: 1881)
+export const MAX_TOTAL_LEVEL = PlayerStatEnabled.filter(Boolean).length * 99;
+
+export function totalLevel(baseLevels: ArrayLike<number>): number {
+    let total = 0;
+    for (let stat = 0; stat < baseLevels.length; stat++) {
+        if (PlayerStatEnabled[stat]) {
+            total += baseLevels[stat];
+        }
+    }
+    return total;
+}
+
 export const PlayerStatFree = [true, true, true, true, true, true, true, true, true, false, true, true, true, true, true, false, false, false, false, false, true];
