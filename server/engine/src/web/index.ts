@@ -3,7 +3,8 @@ import { register } from 'prom-client';
 import Environment from '#/util/Environment.js';
 import World from '#/engine/World.js';
 import { isClientConnected } from '#/engine/entity/NetworkPlayer.js';
-import { MAX_TOTAL_LEVEL, totalLevel } from '#/engine/entity/PlayerStat.js';
+import { MAX_TOTAL_LEVEL, PlayerStatEnabled, PlayerStatNameMap, totalLevel } from '#/engine/entity/PlayerStat.js';
+import { getExpByLevel } from '#/engine/entity/Player.js';
 import { toSafeName } from '#/util/JString.js';
 import { handleClientPage, handleCacheEndpoints } from './pages/client.js';
 import { handleHiscoresPage, handleHiscoresPlayerPage, handleHiscoresOutfitPage, handleHiscoresBankPage, handleHiscoresRunitePage, handleIronmanStatusApi, handleHiscoresJsonApi } from './pages/hiscores.js';
@@ -371,6 +372,10 @@ function getRunStatus() {
             username: player.username,
             playtimeTicks: player.playtime,
             totalLevel: totalLevel(player.baseLevels),
+            // per skill: base level, current (boosted or drained) level and XP (stored in tenths)
+            stats: PlayerStatEnabled.flatMap((enabled, stat) =>
+                enabled ? [{ name: (PlayerStatNameMap.get(stat) ?? String(stat)).toLowerCase(), level: player.baseLevels[stat], current: player.levels[stat], xp: Math.floor(player.stats[stat] / 10) }] : []
+            ),
             combatLevel: player.combatLevel,
             x: player.x,
             z: player.z,
@@ -383,6 +388,7 @@ function getRunStatus() {
         paused: World.paused,
         tickRate: World.tickRate,
         maxTotalLevel: MAX_TOTAL_LEVEL,
+        xpFor99: getExpByLevel(99) / 10,
         stopAtTotalLevel: World.stopAtTotalLevel,
         finished: World.finished,
         players
