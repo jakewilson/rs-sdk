@@ -51,7 +51,7 @@ import Obj from '#/engine/entity/Obj.js';
 import Player from '#/engine/entity/Player.js';
 import { PlayerLoading } from '#/engine/entity/PlayerLoading.js';
 import { PlayerQueueType } from '#/engine/entity/PlayerQueueRequest.js';
-import { PlayerStat, PlayerStatEnabled, PlayerStatNameMap } from '#/engine/entity/PlayerStat.js';
+import { MAX_TOTAL_LEVEL, PlayerStat, PlayerStatEnabled, PlayerStatNameMap, totalLevel } from '#/engine/entity/PlayerStat.js';
 import { PlayerTelemetryEvent } from '#/engine/entity/tracking/PlayerTelemetry.js';
 import { SessionLog } from '#/engine/entity/tracking/SessionLog.js';
 import { WealthTransactionEvent, WealthEvent } from '#/engine/entity/tracking/WealthEvent.js';
@@ -71,6 +71,7 @@ import MessagePrivate from '#/network/game/server/model/MessagePrivate.js';
 import UpdateFriendList from '#/network/game/server/model/UpdateFriendList.js';
 import UpdateIgnoreList from '#/network/game/server/model/UpdateIgnoreList.js';
 import UpdateRebootTimer from '#/network/game/server/model/UpdateRebootTimer.js';
+import UpdateRunEnergy from '#/network/game/server/model/UpdateRunEnergy.js';
 import ClientSocket from '#/server/ClientSocket.js';
 import { FriendsServerOpcodes } from '#/server/friend/FriendServer.js';
 import { FriendThreadMessage } from '#/server/friend/FriendThread.js';
@@ -190,6 +191,16 @@ class World {
     currentTick: number = 0; // the current tick of the game world.
     nextTick: number = 0; // the next time the game world should tick.
     shutdownTick: number = -1;
+    // rs-speedrun: while paused the cycle runs no game logic and currentTick
+    // stays put. Clients still get a keepalive packet once a second, because the
+    // browser client drops the connection after 15s of silence and the lite
+    // client after about 60s.
+    paused: boolean = false;
+    private lastPauseKeepalive: number = 0;
+    // rs-speedrun: total level that ends the run (0 = never), and the result once reached
+    readonly stopAtTotalLevel: number =
+        Environment.STOP_AT_TOTAL_LEVEL.toLowerCase() === 'max' ? MAX_TOTAL_LEVEL : Math.max(0, parseInt(Environment.STOP_AT_TOTAL_LEVEL || '0', 10) || 0);
+    finished: { username: string; tick: number; playtimeTicks: number; totalLevel: number; at: number } | null = null;
     pmCount: number = 1; // can't be 0 as clients will ignore the pm, their array is filled with 0 as default
 
     vars: Int32Array = new Int32Array(); // var shared
@@ -382,6 +393,11 @@ class World {
     // ----
 
     cycle(): void {
+        if (this.paused) {
+            this.pausedCycle();
+            return;
+        }
+
         try {
             const start: number = Date.now();
             // rs-sdk: cap catch-up at 2 ticks of backlog. Sustained overload (many bots)
@@ -585,6 +601,8 @@ class World {
                 );
             }
 
+            this.checkStopAtTotalLevel();
+
             this.currentTick++;
             this.nextTick += this.tickRate;
 
@@ -616,6 +634,62 @@ class World {
             printError('Closing the server.');
             process.exit(1);
         }
+    }
+
+    // rs-speedrun: end the run on the tick a player reaches the target total.
+    // The result goes to finished.json (in the working directory) before shutdown
+    // starts, because logging out takes a few more ticks.
+    private checkStopAtTotalLevel(): void {
+        if (this.stopAtTotalLevel <= 0 || this.finished) {
+            return;
+        }
+
+        for (const player of this.playerLoop.all()) {
+            const total: number = totalLevel(player.baseLevels);
+            if (total < this.stopAtTotalLevel) {
+                continue;
+            }
+
+            this.finished = { username: player.username, tick: this.currentTick, playtimeTicks: player.playtime, totalLevel: total, at: Date.now() };
+            try {
+                fs.writeFileSync('finished.json', JSON.stringify(this.finished, null, 2));
+            } catch (err) {
+                console.error(err);
+            }
+            printInfo(`${player.username} reached total level ${total} at tick ${this.currentTick} (${player.playtime} player ticks); shutting down`);
+            this.rebootTimer(0);
+            return;
+        }
+    }
+
+    // rs-speedrun: a tick that does nothing but keep clients connected.
+    // Client input stays queued on the socket and is processed after resume.
+    private pausedCycle(): void {
+        const now: number = Date.now();
+        if (now - this.lastPauseKeepalive >= 1000) {
+            this.lastPauseKeepalive = now;
+            WSClientSocket.beginBatch();
+            try {
+                for (const player of this.playerLoop.all()) {
+                    if (!isClientConnected(player)) {
+                        continue;
+                    }
+                    try {
+                        // run energy is idempotent: resending the current value changes nothing
+                        player.write(new UpdateRunEnergy(player.runenergy));
+                        player.encodeOut();
+                    } catch (err) {
+                        console.error(err);
+                    }
+                }
+            } finally {
+                WSClientSocket.endBatch();
+            }
+        }
+
+        // resume at normal pace instead of replaying the paused time as catch-up ticks
+        this.nextTick = now + this.tickRate;
+        setTimeout(this.cycle.bind(this), this.tickRate);
     }
 
     // - world queue
@@ -2202,6 +2276,8 @@ class World {
     }
 
     rebootTimer(duration: number): void {
+        // the shutdown countdown is measured in ticks, so a paused world would never reach it
+        this.paused = false;
         this.shutdownTick = this.currentTick + duration;
 
         for (const player of this.playerLoop.all()) {
