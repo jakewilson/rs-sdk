@@ -2,7 +2,7 @@ import { handleMarket } from './pages/market.js';
 import { register } from 'prom-client';
 import Environment from '#/util/Environment.js';
 import World from '#/engine/World.js';
-import { isClientConnected } from '#/engine/entity/NetworkPlayer.js';
+import { isClientConnected, NetworkPlayer } from '#/engine/entity/NetworkPlayer.js';
 import { MAX_TOTAL_LEVEL, PlayerStatEnabled, PlayerStatNameMap, totalLevel } from '#/engine/entity/PlayerStat.js';
 import { getExpByLevel } from '#/engine/entity/Player.js';
 import { toSafeName } from '#/util/JString.js';
@@ -380,7 +380,9 @@ function getRunStatus() {
             x: player.x,
             z: player.z,
             level: player.level,
-            connected: isClientConnected(player)
+            connected: isClientConnected(player),
+            // view-only browser clients watching this player (BROWSER_VIEW_ONLY)
+            viewers: player instanceof NetworkPlayer ? player.viewers.filter(v => v.state === 1).length : 0
         });
     }
     return {

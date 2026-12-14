@@ -14,6 +14,8 @@ export default abstract class ClientSocket {
     state = 0;
     loginSeed: number[] | null = null;
     player: NetworkPlayer | null = null;
+    // rs-speedrun (BROWSER_VIEW_ONLY): this socket can only watch a player
+    viewOnly = false;
     encryptor: Isaac | null = null;
     decryptor: Isaac | null = null;
 

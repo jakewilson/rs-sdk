@@ -1,4 +1,5 @@
 import * as rsbuf from '#/network/rsbuf/index.js';
+import { PlayerInfoProt } from '#/network/rsbuf/index.js';
 
 import InvType from '#/cache/config/InvType.js';
 import { CoordGrid } from '#/engine/CoordGrid.js';
@@ -44,6 +45,12 @@ export class NetworkPlayer extends Player {
     userPath: number[] = [];
     opcalled: boolean = false;
 
+    // rs-speedrun (BROWSER_VIEW_ONLY): sockets that get every packet this player's
+    // client gets and whose input is thrown away. `client` keeps playing.
+    viewers: ClientSocket[] = [];
+    // while set, write() goes to this socket only (state a new viewer needs)
+    private writeOnly: ClientSocket | null = null;
+
     constructor(username: string, username37: bigint, hash64: bigint, client: ClientSocket) {
         super(username, username37, hash64);
 
@@ -55,6 +62,13 @@ export class NetworkPlayer extends Player {
     decodeIn() {
         this.userPath = [];
         this.opcalled = false;
+
+        if (this.viewers.length > 0) {
+            this.viewers = this.viewers.filter(viewer => viewer.state === 1);
+            for (const viewer of this.viewers) {
+                viewer.in.pos = 0; // a viewer never acts
+            }
+        }
 
         if (!isClientConnected(this)) {
             return false;
@@ -189,8 +203,21 @@ export class NetworkPlayer extends Player {
     }
 
     writeInner(message: ServerGameMessage): void {
-        const client = this.client;
+        if (this.writeOnly) {
+            this.writeTo(this.writeOnly, message);
+            return;
+        }
 
+        this.writeTo(this.client, message);
+        for (let i = 0; i < this.viewers.length; i++) {
+            if (this.viewers[i].state === 1) {
+                this.writeTo(this.viewers[i], message);
+            }
+        }
+    }
+
+    // each socket has its own ISAAC cipher, so every packet is encoded per socket
+    private writeTo(client: ClientSocket, message: ServerGameMessage): void {
         const encoder: ServerGameMessageEncoder<ServerGameMessage> | undefined = ServerGameProtRepository.getEncoder(message);
         if (!encoder) {
             printError(`No encoder for ${message.constructor.name}`);
@@ -223,13 +250,65 @@ export class NetworkPlayer extends Player {
             buf.psize2(buf.pos - start);
         }
 
-        this.client.send(buf.data.subarray(0, buf.pos));
+        client.send(buf.data.subarray(0, buf.pos));
         World.cycleStats[WorldStat.BANDWIDTH_OUT] += buf.pos;
     }
 
     override logout() {
         console.warn(`[LOGOUT DEBUG] NetworkPlayer.logout() sending LOGOUT packet for ${this.username}`);
-        this.writeInner(new Logout());
+        // the playing client only: a takeover logs out the old client, viewers stay
+        this.writeTo(this.client, new Logout());
+    }
+
+    // rs-speedrun: attach a browser that watches this player while `client` keeps
+    // playing. Nothing about the game changes: no modal is closed, no script or
+    // timer runs, no packet from the viewer is ever read.
+    attachViewer(viewer: ClientSocket): void {
+        viewer.player = this;
+        viewer.state = 1;
+        viewer.send(Uint8Array.from([2, Math.min(this.staffModLevel, 2), 1]));
+        this.viewers.push(viewer);
+
+        this.writeOnly = viewer;
+        try {
+            this.writeClientState();
+            if ((this.modalState & ModalState.MAIN) !== ModalState.NONE && (this.modalState & ModalState.SIDE) !== ModalState.NONE) {
+                this.write(new IfOpenMainSide(this.modalMain, this.modalSide));
+            } else if ((this.modalState & ModalState.MAIN) !== ModalState.NONE) {
+                this.write(new IfOpenMain(this.modalMain));
+            } else if ((this.modalState & ModalState.CHAT) !== ModalState.NONE) {
+                this.write(new IfOpenChat(this.modalChat));
+            } else if ((this.modalState & ModalState.SIDE) !== ModalState.NONE) {
+                this.write(new IfOpenSide(this.modalSide));
+            }
+            if (this.overlay !== -1) {
+                this.write(new IfOpenOverlay(this.overlay));
+            }
+            this.write(new UpdateRunWeight(Math.trunc(this.runweight / 1000)));
+        } finally {
+            this.writeOnly = null;
+        }
+
+        // Player, npc and zone updates are encoded once and sent to every socket, so
+        // the playing client restarts tracking with the viewer: this tick it gets the
+        // same scene again (npcs re-added, its own player placed on the tile it is on).
+        rsbuf.cleanupPlayerBuildArea(this.slot);
+        this.buildArea.clear(true);
+        this.buildArea.rebuildNormal(true);
+        this.refreshInvs();
+        this.masks |= this.entitymask | PlayerInfoProt.APPEARANCE;
+        this.tele = true;
+        this.jump = true;
+    }
+
+    closeViewers(): void {
+        for (const viewer of this.viewers) {
+            if (viewer.state === 1) {
+                this.writeTo(viewer, new Logout());
+                viewer.close();
+            }
+        }
+        this.viewers = [];
     }
 
     override terminate() {
