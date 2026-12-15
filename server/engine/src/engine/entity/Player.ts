@@ -2169,10 +2169,18 @@ export default class Player extends PathingEntity {
     }
 
     playSong(id: number) {
+        if (Environment.DISABLE_AUDIO) {
+            return;
+        }
+
         this.write(new MidiSong(id));
     }
 
     playJingle(id: number): void {
+        if (Environment.DISABLE_AUDIO) {
+            return;
+        }
+
         this.write(new MidiJingle(id, Midi.getLength(id)));
     }
 

@@ -71,6 +71,9 @@ export default {
     // view-only second client and the headless client keeps playing; /gateway refuses
     // browsers so the page can't take the bot's gateway session.
     BROWSER_VIEW_ONLY: tryParseBoolean(process.env.BROWSER_VIEW_ONLY, false),
+    // rs-speedrun: send no music, jingles or sound effects. At high tick rates the
+    // browser plays them out of step with the game.
+    DISABLE_AUDIO: tryParseBoolean(process.env.DISABLE_AUDIO, false),
     HISCORES_HIDDEN_NAMES: (process.env.HISCORES_HIDDEN_NAMES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
     BANNED_USERNAME_WORDS: (process.env.BANNED_USERNAME_WORDS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 };
