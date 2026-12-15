@@ -424,6 +424,25 @@ export async function startManagementWeb() {
                     return Response.json(getRunStatus());
                 }
             },
+            // rs-speedrun checkpoints: the player's save as of the last finished tick (the cycle is
+            // synchronous, so this never runs mid-tick). Works while paused. Nothing is written to disk.
+            '/run/snapshot': (req: Request) => {
+                const username = toSafeName(new URL(req.url).searchParams.get('username') ?? '');
+                const player = [...World.playerLoop.all()].find(p => p.username === username);
+                if (!player) return Response.json({ error: `${username || 'username'} is not in the world` }, { status: 404 });
+                return Response.json({
+                    username: player.username,
+                    profile: Environment.node.profile,
+                    tick: World.currentTick,
+                    paused: World.paused,
+                    playtimeTicks: player.playtime,
+                    totalLevel: totalLevel(player.baseLevels),
+                    x: player.x,
+                    z: player.z,
+                    level: player.level,
+                    save: Buffer.from(player.save(false)).toString('base64')
+                });
+            },
             '/memory': (req: Request) => Response.json(getMemoryDiagnostics(new URL(req.url).searchParams.has('history'))),
             '/memory/heap': async () => {
                 const { heapStats } = await import('bun:jsc');
