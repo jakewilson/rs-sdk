@@ -202,7 +202,10 @@ class World {
     // rs-speedrun: total level that ends the run (0 = never), and the result once reached
     readonly stopAtTotalLevel: number =
         Environment.STOP_AT_TOTAL_LEVEL.toLowerCase() === 'max' ? MAX_TOTAL_LEVEL : Math.max(0, parseInt(Environment.STOP_AT_TOTAL_LEVEL || '0', 10) || 0);
-    finished: { username: string; tick: number; playtimeTicks: number; totalLevel: number; at: number } | null = null;
+    // rs-speedrun: ticks without player input or XP that end the run (0 = never)
+    readonly idleStopTicks: number = Environment.IDLE_STOP_TICKS;
+    // reason: 'total' when the player reached stopAtTotalLevel, 'idle' when idleStopTicks ran out
+    finished: { username: string; tick: number; playtimeTicks: number; totalLevel: number; at: number; reason: 'total' | 'idle'; idleTicks?: number } | null = null;
     pmCount: number = 1; // can't be 0 as clients will ignore the pm, their array is filled with 0 as default
 
     vars: Int32Array = new Int32Array(); // var shared
@@ -604,6 +607,7 @@ class World {
             }
 
             this.checkStopAtTotalLevel();
+            this.checkIdleStop();
 
             this.currentTick++;
             this.nextTick += this.tickRate;
@@ -652,15 +656,45 @@ class World {
                 continue;
             }
 
-            this.finished = { username: player.username, tick: this.currentTick, playtimeTicks: player.playtime, totalLevel: total, at: Date.now() };
-            try {
-                fs.writeFileSync('finished.json', JSON.stringify(this.finished, null, 2));
-            } catch (err) {
-                console.error(err);
-            }
+            this.finished = { username: player.username, tick: this.currentTick, playtimeTicks: player.playtime, totalLevel: total, at: Date.now(), reason: 'total' };
+            this.writeFinished();
             printInfo(`${player.username} reached total level ${total} at tick ${this.currentTick} (${player.playtime} player ticks); shutting down`);
             this.rebootTimer(0);
             return;
+        }
+    }
+
+    // rs-speedrun: end the run when a player has gone idleStopTicks ticks without
+    // acting or gaining XP. The count starts at the first check after login and
+    // stands still while paused, because currentTick does.
+    private checkIdleStop(): void {
+        if (this.idleStopTicks <= 0 || this.finished) {
+            return;
+        }
+
+        for (const player of this.playerLoop.all()) {
+            if (player.lastActiveTick < 0) {
+                player.lastActiveTick = this.currentTick;
+                continue;
+            }
+            const idle: number = this.currentTick - player.lastActiveTick;
+            if (idle < this.idleStopTicks) {
+                continue;
+            }
+
+            this.finished = { username: player.username, tick: this.currentTick, playtimeTicks: player.playtime, totalLevel: totalLevel(player.baseLevels), at: Date.now(), reason: 'idle', idleTicks: idle };
+            this.writeFinished();
+            printInfo(`${player.username} idle for ${idle} ticks at tick ${this.currentTick} (${player.playtime} player ticks); shutting down`);
+            this.rebootTimer(0);
+            return;
+        }
+    }
+
+    private writeFinished(): void {
+        try {
+            fs.writeFileSync('finished.json', JSON.stringify(this.finished, null, 2));
+        } catch (err) {
+            console.error(err);
         }
     }
 

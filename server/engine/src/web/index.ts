@@ -392,6 +392,7 @@ function getRunStatus() {
         maxTotalLevel: MAX_TOTAL_LEVEL,
         xpFor99: getExpByLevel(99) / 10,
         stopAtTotalLevel: World.stopAtTotalLevel,
+        idleStopTicks: World.idleStopTicks,
         finished: World.finished,
         players
     };

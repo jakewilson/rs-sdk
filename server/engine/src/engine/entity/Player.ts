@@ -432,6 +432,8 @@ export default class Player extends PathingEntity {
 
     lastResponse: number = -1;
     lastConnected: number = -1;
+    // rs-speedrun: last tick the player acted or gained XP (-1 until the first idle check)
+    lastActiveTick: number = -1;
 
     logMessage: string | null = null;
 
@@ -2068,6 +2070,7 @@ export default class Player extends PathingEntity {
 
         const multi = allowMulti ? Environment.node.xpRate : 1;
         this.stats[stat] += xp * multi;
+        this.lastActiveTick = World.currentTick;
 
         // cap to 200m, this is represented as "2 billion" because we use 32-bit signed integers and divide by 10 to give us a decimal point
         if (this.stats[stat] > 2_000_000_000) {
