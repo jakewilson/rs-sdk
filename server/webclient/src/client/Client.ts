@@ -663,6 +663,10 @@ export class Client extends GameShell {
 
     private readonly searchParams: URLSearchParams;
 
+    // rs-speedrun: ?audio=0 plays no music, jingles or sound effects, including the
+    // title song (the watch page's server sends none, so nothing would replace it)
+    private readonly audioOff: boolean;
+
     // rs-sdk: Bot SDK overlay for bot development (dynamically loaded when enabled)
     private botOverlay: InstanceType<typeof import('#/bot/index.js').BotOverlay> | null = null;
     private botAutoLoginAttempted: boolean = false;
@@ -681,6 +685,7 @@ export class Client extends GameShell {
     constructor(nodeid: number, lowmem: boolean, members: boolean, maxMessageLength?: number, profanityFilter?: boolean) {
         super();
         this.searchParams = new URLSearchParams(window.location.search);
+        this.audioOff = this.searchParams.get('audio') === '0';
 
         // rs-sdk: capture the server-configured chat cap before the undefined-guard
         // below (the guard only concerns the core three params).
@@ -3080,6 +3085,10 @@ export class Client extends GameShell {
     }
 
     saveMidi(data: Uint8Array, fading: boolean) {
+        if (this.audioOff) {
+            return;
+        }
+
         playMidi(data, this.midiVolume, fading);
     }
 
@@ -3361,7 +3370,7 @@ export class Client extends GameShell {
             AnimFrame.init(this.onDemand.getAnimFrameCount());
             Model.init(this.onDemand.getFileCount(0), this.onDemand);
 
-            if (!Client.lowMem) {
+            if (!Client.lowMem && !this.audioOff) {
                 this.midiSong = 0; // scape_main
                 this.midiSong = this.getIntParam('music', this.midiSong);
                 this.midiFading = true;
@@ -9753,7 +9762,7 @@ export class Client extends GameShell {
                 const loops: number = this.in.g1();
                 const delay: number = this.in.g2();
 
-                if (this.waveEnabled && !Client.lowMem && this.waveCount < 50) {
+                if (this.waveEnabled && !Client.lowMem && !this.audioOff && this.waveCount < 50) {
                     this.waveIds[this.waveCount] = soundId;
                     this.waveLoops[this.waveCount] = loops;
                     this.waveDelay[this.waveCount] = delay + JagFX.delays[soundId];

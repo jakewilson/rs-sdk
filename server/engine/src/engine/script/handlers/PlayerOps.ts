@@ -479,7 +479,7 @@ const PlayerOps: CommandHandlers = {
         check(synth, NumberNotNull);
 
         const player = state.activePlayer;
-        if (player.lowMemory) {
+        if (player.lowMemory || Environment.DISABLE_AUDIO) {
             return;
         }
 
