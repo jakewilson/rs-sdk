@@ -63,6 +63,10 @@ export default {
     // rs-speedrun: shut the server down at the end of the tick a player reaches this
     // total level. 'max' means 99 in every stat; unset or 0 turns the check off.
     STOP_AT_TOTAL_LEVEL: process.env.STOP_AT_TOTAL_LEVEL ?? '',
+    // rs-speedrun: shut the server down when a logged-in player has gone this many
+    // ticks without acting (an op, walk, button, dialog or chat packet) or gaining
+    // XP. Unset or 0 turns the check off.
+    IDLE_STOP_TICKS: Math.max(0, tryParseInt(process.env.IDLE_STOP_TICKS, 0)),
     // rs-speedrun: browsers only watch. A browser login attaches to the player as a
     // view-only second client and the headless client keeps playing; /gateway refuses
     // browsers so the page can't take the bot's gateway session.

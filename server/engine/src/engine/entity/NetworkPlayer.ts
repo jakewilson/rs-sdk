@@ -157,6 +157,7 @@ export class NetworkPlayer extends Player {
                 // todo: move out of model
                 if (success && message.category === ClientGameProtCategory.USER_EVENT) {
                     this.userLimit++;
+                    this.lastActiveTick = World.currentTick;
                 } else if (message.category === ClientGameProtCategory.RESTRICTED_EVENT) {
                     this.restrictedLimit++;
                 } else {
