@@ -277,7 +277,18 @@ def_namedobj $product;
 def_int $count;
 // https://web.archive.org/web/20060111201853im_/http://www.runeweb.net/Roth/Creature_Quest/10.PNG
 // should prob always show holy/unholy and show others depending on inv moulds?
-if(inv_total(inv, sickle_mould) > 0 & map_members = ^true) {
+if(inv_total(inv, fenk_lightning_mould) > 0 & inv_total(inv, sickle_mould) > 0 & map_members = ^true) {
+    $product, $count = ~skill_multi4(nostringsnake, 0, -10, 175, "\\n\\n\\n\\nSymbol of Zamorak",
+       nostringstar, 0, -10, 175, "\\n\\n\\n\\nSymbol of Saradomin",
+       silver_sickle, 0, -15, 175, "\\n\\n\\n\\n@blu@Silver sickle",
+       fenk_conductor, 0, -15, 175, "\\n\\n\\n\\n@blu@Lightning Conductor"
+    );
+} else if(inv_total(inv, fenk_lightning_mould) > 0 & map_members = ^true) {
+    $product, $count = ~skill_multi3(nostringsnake, 0, -10, 175, "\\n\\n\\n\\nSymbol of Zamorak",
+       nostringstar, 0, -10, 175, "\\n\\n\\n\\nSymbol of Saradomin",
+       fenk_conductor, 0, -15, 175, "\\n\\n\\n\\n@blu@Lightning Conductor"
+    );
+} else if(inv_total(inv, sickle_mould) > 0 & map_members = ^true) {
     $product, $count = ~skill_multi3(nostringsnake, 0, -10, 175, "\\n\\n\\n\\nSymbol of Zamorak",
        nostringstar, 0, -10, 175, "\\n\\n\\n\\nSymbol of Saradomin",
        silver_sickle, 0, -15, 175, "\\n\\n\\n\\n@blu@Silver sickle"
@@ -298,15 +309,16 @@ if(map_members = ^false & oc_members($product) = true) {
 }
 
 def_struct $struct = oc_param($product, crafting_jewelry_struct);
-def_namedobj $mould = struct_param($struct, mould);
-if(inv_total(inv, $mould) = 0) {
-    ~mesbox("You require a mould to make that.");
-    return;
-}
 
 def_int $level = struct_param($struct, levelrequired);
 if (stat(crafting) < $level) {
-    ~mesbox("You need at least level <tostring($level)> Crafting to make that.");
+    ~mesbox("You need a Crafting level of <tostring($level)> to make that.");
+    return;
+}
+
+def_namedobj $mould = struct_param($struct, mould);
+if(inv_total(inv, $mould) = 0) {
+    ~mesbox("You require a mould to make that.");
     return;
 }
 
@@ -315,18 +327,22 @@ if (afk_event = ^true) {
     ~macro_event_general_spawn(~macro_event_set_random);
     return;
 }
-@process_craft_silver($struct, $product, $count);
+@process_craft_silver($struct, $product, $level, $count);
 
-[label,process_craft_silver](struct $struct, namedobj $product, int $count)
+[label,process_craft_silver](struct $struct, namedobj $product, int $level, int $count)
 anim(human_furnace, 0);
 sound_synth(furnace, 1, 0);
 // initial is 2t, afterwards is 3t cause processing order, not action_delay dependennt
-weakqueue*(craft_silver, 2)($struct, $product, $count);
+weakqueue*(craft_silver, 2)($struct, $product, $level, $count);
 
-[queue,craft_silver](struct $struct, namedobj $product, int $count)
+[queue,craft_silver](struct $struct, namedobj $product, int $level, int $count)
 if(inv_total(inv, silver_bar) = 0) {
     // https://youtu.be/WJ2gW6dx_vo?si=Hl5EcZQoyaxqyr_P&t=121
     mes("You have run out of silver bars.");
+    return;
+}
+if (stat(crafting) < $level) {
+    ~mesbox("You need a Crafting level of <tostring($level)> to make that.");
     return;
 }
 inv_del(inv, silver_bar, 1);
@@ -337,7 +353,7 @@ mes("You make <~add_article(struct_param($struct, name))>");
 if(sub($count, 1) < 1) {
     return;
 }
-@process_craft_silver($struct, $product, sub($count, 1));
+@process_craft_silver($struct, $product, $level, sub($count, 1));
 
 //******************* WEAKQUEUES NOT-USED UNTIL SEPT 2004 *******************
 // //--- weakqueue to craft gold jewelry, should craft jewelry at a rate of 3 ticks.

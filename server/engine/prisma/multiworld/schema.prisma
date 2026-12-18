@@ -44,6 +44,27 @@ model account_login {
     @@id([profile, account_id])
 }
 
+model account_ironman {
+    account_id          Int
+    profile             String   @default("main")
+    ironman             Int      @default(0)
+    disqualified_reason String   @default("none")
+    pvp_xp              Int      @default(0)
+    shop_advantage_gp   Int      @default(0)
+    updated_at          DateTime @default(now()) @updatedAt
+
+    @@id([profile, account_id])
+    @@index([profile, ironman, account_id], map: "account_ironman_eligible")
+}
+
+model account_relogs {
+    account_id Int
+    profile    String @default("main")
+    relogs     Int
+
+    @@id([profile, account_id])
+}
+
 model hiscore {
     account_id Int
     profile    String @default("main")
@@ -53,6 +74,7 @@ model hiscore {
     value    Int
     playtime Int      @default(0)
     playtime_ms BigInt @default(0)
+    relogs   Int      @default(0)
     date     DateTime @default(now()) @updatedAt
 
     @@id([profile, type, account_id])
@@ -69,6 +91,7 @@ model hiscore_large {
     value    BigInt
     playtime Int      @default(0)
     playtime_ms BigInt @default(0)
+    relogs   Int      @default(0)
     date     DateTime @default(now()) @updatedAt
 
     @@id([profile, type, account_id])

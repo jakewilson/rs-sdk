@@ -13,6 +13,7 @@ const { default: VarPlayerType } = await import('../../src/cache/config/VarPlaye
 const { default: Player } = await import('../../src/engine/entity/Player.js');
 const { PlayerLoading } = await import('../../src/engine/entity/PlayerLoading.js');
 const { PlayerStat } = await import('../../src/engine/entity/PlayerStat.js');
+const { IRONMAN_SAVE_BYTES, RELOG_SAVE_BYTES } = await import('../../src/engine/entity/Ironman.js');
 const { default: Packet } = await import('../../src/io/Packet.js');
 const { updateHiscores } = await import('../../src/server/login/LoginServer.js');
 const { db } = await import('../../src/db/query.js');
@@ -25,7 +26,7 @@ database.exec('CREATE TABLE hiscore (account_id INTEGER, profile TEXT, type INTE
 database.exec('CREATE TABLE hiscore_large (account_id INTEGER, profile TEXT, type INTEGER, level INTEGER, value INTEGER, playtime INTEGER DEFAULT 0, date TEXT)');
 database.exec('CREATE TABLE hiscore_outfit (account_id INTEGER, profile TEXT, value INTEGER, items TEXT, appearance TEXT, date TEXT)');
 database.exec('CREATE TABLE hiscore_bank (account_id INTEGER, profile TEXT, value INTEGER, items TEXT, date TEXT)');
-for (const migration of ['20261011000000_hiscore_rank_indexes', '20261022000000_hiscore_playtime_ms']) {
+for (const migration of ['20261011000000_hiscore_rank_indexes', '20261022000000_hiscore_playtime_ms', '20261215000000_account_ironman', '20261216000000_hiscore_relogs', '20261216010000_account_relogs']) {
     database.exec(readFileSync(new URL(`../../prisma/singleworld/migrations/${migration}/migration.sql`, import.meta.url), 'utf8'));
 }
 const account = { id: 1, staffmodlevel: 0, banned_until: null };
@@ -64,6 +65,56 @@ try {
     assert.equal(row(PlayerStat.FISHING + 1).playtime_ms, 500000);
     assert.equal(total().playtime_ms, 500000);
 
+    // Relogs are stamped with the level they were spent on; zero is a real stamp, not a missing one.
+    const relogger = reload(new Player('relogger', 4n, 4n));
+    const relogRow = (table: string, type: number) => (database.query(`SELECT relogs FROM ${table} WHERE account_id=4 AND type=?`).get(type) as { relogs: number }).relogs;
+    relogger.playtime = 100;
+    relogger.addXp(PlayerStat.WOODCUTTING, 5_000_000, false);
+    relogger.relogs = 5; relogger.playtime = 200;
+    relogger.addXp(PlayerStat.FISHING, 10_000_000, false);
+    relogger.relogs = 9; relogger.playtime = 300;
+    await updateHiscores({ ...account, id: 4 }, reload(relogger), 'main');
+    assert.equal(reload(relogger).relogs, 9);
+    assert.equal(relogRow('hiscore', PlayerStat.WOODCUTTING + 1), 0);
+    assert.equal(relogRow('hiscore', PlayerStat.FISHING + 1), 5);
+    assert.equal(relogRow('hiscore_large', 0), 5);
+    relogger.addXp(PlayerStat.WOODCUTTING, 1, false);
+    await updateHiscores({ ...account, id: 4 }, reload(relogger), 'main');
+    assert.equal(relogRow('hiscore', PlayerStat.WOODCUTTING + 1), 0, 'XP without a level-up keeps the stamp');
+    relogger.addXp(PlayerStat.WOODCUTTING, 5_000_000, false);
+    await updateHiscores({ ...account, id: 4 }, reload(relogger), 'main');
+    assert.equal(relogRow('hiscore', PlayerStat.WOODCUTTING + 1), 9);
+    assert.equal(relogRow('hiscore_large', 0), 9);
+    // Relogs from before saves counted them are added when a new level is recorded, and only then.
+    database.exec("INSERT INTO account_relogs(account_id,profile,relogs) VALUES(4,'main',1000)");
+    relogger.addXp(PlayerStat.WOODCUTTING, 1, false);
+    relogger.addXp(PlayerStat.MINING, 10_000_000, false);
+    await updateHiscores({ ...account, id: 4 }, reload(relogger), 'main');
+    assert.equal(relogRow('hiscore', PlayerStat.WOODCUTTING + 1), 9);
+    assert.equal(relogRow('hiscore', PlayerStat.MINING + 1), 1009);
+    assert.equal(relogRow('hiscore_large', 0), 1009);
+
+    // One logout that levels one skill, only adds xp to another and leaves a third alone: every
+    // skill is written by a single statement, so check that no value lands on the wrong row.
+    const full = (type: number, id = 1) => database.query('SELECT level, value, playtime, playtime_ms, relogs FROM hiscore WHERE account_id=? AND type=?').get(id, type);
+    await updateHiscores({ ...account, id: 5 }, reload(player), 'main');
+    const bystander = [PlayerStat.WOODCUTTING, PlayerStat.FISHING].map(stat => full(stat + 1, 5));
+    player.playtime = 30000; player.playtimeMs = 9899600;
+    player.addXp(PlayerStat.MINING, 10_000_000, false);
+    await updateHiscores(account, reload(player), 'main');
+    const mining = full(PlayerStat.MINING + 1) as { value: number };
+    player.playtime = 40000; player.playtimeMs = 11899600;
+    player.addXp(PlayerStat.WOODCUTTING, 7, false);
+    player.stats[PlayerStat.FISHING] += 3;
+    player.baseLevels[PlayerStat.FISHING] -= 1;
+    player.levelPlaytime[PlayerStat.FISHING] = 40000; player.levelPlaytimeMs[PlayerStat.FISHING] = 11899600;
+    player.relogs = player.levelRelogs[PlayerStat.FISHING] = 7;
+    await updateHiscores(account, player, 'main');
+    assert.deepEqual(full(PlayerStat.WOODCUTTING + 1), { level: player.baseLevels[PlayerStat.WOODCUTTING], value: player.stats[PlayerStat.WOODCUTTING], playtime: 1000, playtime_ms: 300000, relogs: 0 });
+    assert.deepEqual(full(PlayerStat.FISHING + 1), { level: player.baseLevels[PlayerStat.FISHING], value: player.stats[PlayerStat.FISHING], playtime: 40000, playtime_ms: 11899600, relogs: 7 });
+    assert.deepEqual(full(PlayerStat.MINING + 1), mining);
+    assert.deepEqual([PlayerStat.WOODCUTTING, PlayerStat.FISHING].map(stat => full(stat + 1, 5)), bystander);
+
     // Saves from before stamps existed fall back to logout playtime.
     const legacy = reload(new Player('legacy', 2n, 2n));
     legacy.baseLevels[PlayerStat.MINING] = 20;
@@ -77,7 +128,7 @@ try {
     oldSource.playtime = 10000;
     oldSource.levelPlaytime[PlayerStat.MINING] = 6000;
     const v10 = oldSource.save(false);
-    const old = new Packet(new Uint8Array(v10.length - 22 * 8));
+    const old = new Packet(new Uint8Array(v10.length - 22 * 8 - IRONMAN_SAVE_BYTES - RELOG_SAVE_BYTES)); // also drop the tagged blocks
     old.data.set(v10.subarray(0, old.data.length - 4));
     old.pos = 2; old.p2(9);
     old.pos = old.data.length - 4; old.p4(Packet.getcrc(old.data, 0, old.pos));

@@ -12,6 +12,11 @@ is kept as the previous era's backup). The systematic
 audit (compare the mods commits between old and new vendor branches, file-level + added-line
 survival) is described in the project memory; this file is the human-readable checklist.
 
+**Last upstream sync: 2026-12-16**, reviewed up to Engine-TS `c9fa180d`, Content `e2dd10756`,
+Client-TS `55331b2`. Some commits were deliberately skipped (new pack pipeline, compiler 0.9.8,
+client renames that swap `gsmart`/`gsmarts`): see `docs/upstream-sync-2026-12-16.md` before the
+next sync.
+
 ---
 
 ## Engine (`server/engine/`)
@@ -36,7 +41,8 @@ survival) is described in the project memory; this file is the human-readable ch
       `migrateFromLegacyEnv(loadWorldConfig(), process.env)` overlay so fly.io `[env]` vars win
       over `world.json`. Also `NODE_WS_ONDEMAND` **defaults true** (274 client streams assets
       over the game WS; false ⇒ stalls at ~60% "Connecting to update server").
-- [ ] **`WorldConfig.ts`** — default `web.port = 8888` on all platforms; `xpRate = 25`.
+- [ ] **`WorldConfig.ts`** — default `web.port = 8888` on all platforms; `xpRate = 25`, `slayerXpRate = 10`
+      (Slayer only, applied in `Player.addXp`; env `NODE_SLAYER_XPRATE`).
 - [ ] **400-char chat** — `WorldConfig.ts` default `node.maxMessageLength = 400` (classic 80).
       Paired pieces, all required: `wordenc/WordPack.ts` caps follow
       `Environment.node.maxMessageLength` (not hardcoded 80) AND clamps packed output to
@@ -142,6 +148,22 @@ survival) is described in the project memory; this file is the human-readable ch
       dropped without it. Replaced King of the Hill (migration `20260926000000_runite_mine`
       drops `koth_capture`).
       Verify: `grep -n "runite_mined" ../content/scripts/skill_mining/scripts/mining.rs2 && grep -n "RUNITE_MINED" src/engine/script/handlers/DebugOps.ts`
+- [ ] **Implicit Iron Man hiscores** — new accounts start eligible (`Player.ironman = true`); existing saves
+      load ineligible. State is a tagged 14-byte block after the v10 save body (`IRONMAN_SAVE_TAG`), NOT a
+      `SAV_VERSION` bump: older servers reject newer versions, so a bump would lock players out on rollback.
+      Silently cleared (no in-game UI) on completed trades & staked duels (`InvOps.ts` `BOTH_MOVEINV`),
+      Grand Exchange offer commit (`GrandExchange.ts`), picking up another player's drops / PvP loot /
+      Party Room drops (`Obj.ts` `owner64` + `origin` + `ironmanReasonFor`, `World.ts` merge taint,
+      `ObjOps.ts` `OBJ_TAKEITEM`, `InvOps.ts` drop ops), burning another player's logs (`firemaking.rs2` →
+      `IRONMAN_OBJ_USED` 10015), buying anything a shop doesn't stock by default, saving >1,000 gp in total on
+      shop items marked down 10%+ by overstock (`shop.rs2` → `IRONMAN_SHOP_BUY` 10013), or >10,000
+      post-multiplier PvP combat XP (`pvp_combat.rs2`/`pvp_magic.rs2` → `IRONMAN_PVP_XP` 10014). Shield of
+      Arrav / Heroes' Quest hand-over items are exempt from the trade and pickup rules (`isPartnerQuestItem`
+      in `Ironman.ts`).
+      Mirrored into `account_ironman` (migration `20261215000000_account_ironman`) on login/autosave/logout
+      in `LoginServer.ts`; filtered via `?ironman=1` toggle in `web/pages/hiscores.ts` +
+      `RankedHiscoresWorker.ts`, plus programmatic JSON APIs `/api/ironman` and `/api/hiscores`.
+      Verify: `bun test test/ironman.test.ts`
 - [ ] **Equipment hiscores sprites** — `LoginServer.ts` `outfitAppearance()` stores the worn
       outfit's resolved appearance slots (wearpos2/3 masking needs obj config) in
       `hiscore_outfit.appearance` (migration `20260926010000_hiscore_outfit_appearance`) on every
@@ -155,6 +177,14 @@ survival) is described in the project memory; this file is the human-readable ch
       on every logout pushed maxed players down for continuing to play. Quest points (type 100,
       `updateQuestHiscore()`) follows the same rule.
       Verify: `grep -n "existing.level === totalLevel ? existing.playtime" src/server/login/LoginServer.ts`
+- [ ] **Hiscore relog penalty** — relogging wipes action cooldowns and stops the playtime clock, so every
+      board ranks and shows `playtime + relogs * RELOG_PENALTY_TICKS` (6, `src/util/Playtime.ts`).
+      `Player.relogs` counts logins after the first (`World.processLogins`; not takeovers/reconnects), is
+      stamped per level-up like `levelPlaytime`, saved in a second tagged block after the Iron Man one
+      (`RELOG_SAVE_TAG`) and stored raw in `hiscore(_large).relogs` (migration
+      `20261216000000_hiscore_relogs`). Relogs from before 2026-12-16 live in `account_relogs` (migration
+      `20261216010000_account_relogs`), filled once from the session logs along with the existing rows.
+      Verify: `bun test test/level-playtime.test.ts test/ironman.test.ts`
 - [ ] **Worker-thread crash hardening** — `src/server/InternalClient.ts` uses persistent
       `.on('close'/'error')` handlers instead of `.once()` (a second ws error after a
       successful open was an unhandled EventEmitter 'error' that killed the worker → every
@@ -228,12 +258,12 @@ Reserved (fixed since 289; upstream `377-wip` tops out at interface 18785 / varp
       `sdk/test/ge-actions.test.ts`. Engine code resolves GE components by name (`Component.getId`).
 
 Tail-appended (renumber at each revision bump):
-- [ ] `loc.pack` `grand_exchange_booth` **5116** (274: 4671). Not reserved high: the engine allocates a
+- [ ] `loc.pack` `grand_exchange_booth` **5248** (274: 4671). Not reserved high: the engine allocates a
       `LocType` per id, so 30000 would mean ~25k empty objects in prod heap.
-- [ ] `npc.pack` `grand_exchange_teller` **1596** (274: 1359). Can't go high: 289's NPC_INFO sends the
+- [ ] `npc.pack` `grand_exchange_teller` **1679** (274: 1359). Can't go high: 289's NPC_INFO sends the
       type in 11 bits (max 2047); 377 widens to 13 bits but has 3851 npcs, so it collides then anyway.
-- [ ] `maps/m49_53.jm2` references both **numerically** (`0 44 51: 5116 10 1`, NPC section
-      `0 45 53: 1596`) — update with the packs. Neither id is persisted anywhere.
+- [ ] `maps/m49_53.jm2` references both **numerically** (`0 44 51: 5248 10 1`, NPC section
+      `0 45 53: 1679`) — update with the packs. Neither id is persisted anywhere.
 
 Upgrade hazards:
 - [ ] **Asset debugnames get renamed upstream** (289 renamed ~3.5k models, plus idk/seq/npc/interface
@@ -408,6 +438,15 @@ Upgrade hazards:
       Verify: `bun test server/engine/test/alch-value.test.ts` (requires built engine content).
 - [x] **README art** — moved out of the vendored tree to `docs/media/` (promo.gif, discord.svg,
       hiscores.svg, task_length.svg); nothing in `content/title/` is locally modified anymore.
+- [ ] **Npcs and locs that change with a varp or varbit** (branch `slayer-2005`, for Creature of Fenkenstrain). Config keys
+      `multivar=` + `multinpc=` / `multiloc=`; npc code 106, loc code 77 with varbit then varp. Engine: `NpcType`, `LocType`,
+      `OpNpcHandler`, `OpLocHandler`, `tools/pack/config/{Npc,Loc}Config.ts`. Webclient: `config/MultiVar.ts`, `NpcType.getVisible()`
+      and its callers in `Client.ts`, `ClientNpc`, `IfType`, `StateCollector`. Triggers are on the parent type. Clients from before
+      this cannot read the new npc and loc data. Drop it if upstream gains the same.
+      Verify: finish Creature of Fenkenstrain; Fenkenstrain leaves the hall when the quest ends.
+- [ ] **Npcs that walk through walls** (branch `slayer-2005`, for Werewolf Skullball). `PathingEntity.takeStep` skips collision for an npc
+      that is `moverestrict=passthru` and `blockwalk=none`; only `waa_skullball` is.
+      Verify: play a game of Skullball; the ball passes all ten goals.
 - [ ] Smithing arrowheads + telegrab + nails fixes live in content history; they're additive
       and survive rebases, but re-run a smoke test if smithing/magic behaves oddly.
 

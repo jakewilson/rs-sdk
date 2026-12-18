@@ -7,7 +7,7 @@ import { MAX_TOTAL_LEVEL, PlayerStatEnabled, PlayerStatNameMap, totalLevel } fro
 import { getExpByLevel } from '#/engine/entity/Player.js';
 import { toSafeName } from '#/util/JString.js';
 import { handleClientPage, handleCacheEndpoints } from './pages/client.js';
-import { handleHiscoresPage, handleHiscoresPlayerPage, handleHiscoresOutfitPage, handleHiscoresBankPage, handleHiscoresRunitePage } from './pages/hiscores.js';
+import { handleHiscoresPage, handleHiscoresPlayerPage, handleHiscoresOutfitPage, handleHiscoresBankPage, handleHiscoresRunitePage, handleIronmanStatusApi, handleHiscoresJsonApi } from './pages/hiscores.js';
 import { handleViewerAssets } from './hiscoresServer.js';
 import { handleSpriteRequest } from './sprites/SpriteRenderer.js';
 import { handleScreenshotsListPage, handleScreenshotFilePage } from './pages/screenshots.js';
@@ -316,6 +316,12 @@ async function handleRequest(req: Request, server: Bun.Server, url: URL): Promis
 
             const versionResponse = handleVersionApi(url);
             if (versionResponse) return versionResponse;
+
+            const ironmanStatusResponse = await handleIronmanStatusApi(url, username => World.getPlayerByUsername(username) ?? null);
+            if (ironmanStatusResponse) return ironmanStatusResponse;
+
+            const hiscoresJsonResponse = await handleHiscoresJsonApi(url);
+            if (hiscoresJsonResponse) return hiscoresJsonResponse;
 
             // Hiscores
             const hiscoresResponse = await handleHiscoresPage(url);

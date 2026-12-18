@@ -17,7 +17,7 @@ export const enum PlayerStat {
     HERBLORE,
     AGILITY,
     THIEVING,
-    STAT18,
+    SLAYER,
     STAT19,
     RUNECRAFT
 }
@@ -41,7 +41,7 @@ export const PlayerStatMap: Map<string, number> = new Map([
     ['HERBLORE', PlayerStat.HERBLORE],
     ['AGILITY', PlayerStat.AGILITY],
     ['THIEVING', PlayerStat.THIEVING],
-    ['STAT18', PlayerStat.STAT18],
+    ['SLAYER', PlayerStat.SLAYER],
     ['STAT19', PlayerStat.STAT19],
     ['RUNECRAFT', PlayerStat.RUNECRAFT],
 ]);
@@ -50,7 +50,7 @@ export const PlayerStatNameMap: Map<number, string> = new Map(
     Array.from(PlayerStatMap.entries()).map(([key, value]) => [value, key])
 );
 
-export const PlayerStatEnabled = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false, true];
+export const PlayerStatEnabled = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true];
 
 // 99 in every enabled stat (19 stats: 1881)
 export const MAX_TOTAL_LEVEL = PlayerStatEnabled.filter(Boolean).length * 99;

@@ -737,6 +737,9 @@ export class BotStateCollector implements ScanProvider {
         8460: [ // combat_polearm -> weapon_polearm_table (3 styles, no accurate)
             ['Jab', 'controlled', 'Stab'], ['Swipe', 'aggressive', 'Slash'], ['Fend', 'defensive', 'Stab']
         ],
+        12290: [ // combat_whip -> weapon_whip_table (no aggressive style)
+            ['Flick', 'accurate', 'Slash'], ['Lash', 'controlled', 'Slash'], ['Deflect', 'defensive', 'Slash']
+        ],
         328: [ // combat_staff_2 -> weapon_staff_table
             ['Jab', 'accurate', 'Crush'], ['Pound', 'aggressive', 'Crush'], ['Focus', 'defensive', 'Crush']
         ],
@@ -921,7 +924,10 @@ export class BotStateCollector implements ScanProvider {
                 continue; // Skip NPCs with invalid coordinates
             }
 
-            const npcType = npc.type as NpcType;
+            // some npcs look different, or are hidden, depending on the player's variables
+            const npcType = npc.type.multinpc ? npc.type.getVisible(c.var ?? []) : npc.type;
+            if (!npcType) continue;
+
             const dx = npcX - (player.x || 0);
             const dz = npcZ - (player.z || 0);
             const distance = Math.max(Math.abs(dx), Math.abs(dz)) >> 7;

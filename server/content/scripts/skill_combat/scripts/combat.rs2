@@ -35,6 +35,7 @@ switch_category(oc_category($weapon)) {
     case weapon_staff : return(weapon_staff_table);
     case weapon_claws : return(weapon_claws_table);
     case weapon_polearm : return(weapon_polearm_table);
+    case weapon_whip : return(weapon_whip_table);
     case default : return(weapon_unarmed_table);
 }
 
@@ -189,3 +190,8 @@ if ($shield ! null & oc_param($shield, defend_sound) ! human_hit & (map_members 
 } 
 return(human_block_1);
 
+[proc,damagetype_melee](int $damagetype)(boolean)
+if ($damagetype = ^stab_style | $damagetype = ^slash_style | $damagetype =  ^crush_style) {
+    return (true);
+}
+return(false);

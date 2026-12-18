@@ -12,6 +12,7 @@ export default abstract class ClientSocket {
     totalBytesWritten = 0;
 
     state = 0;
+    loginSeed: number[] | null = null;
     player: NetworkPlayer | null = null;
     // rs-speedrun (BROWSER_VIEW_ONLY): this socket can only watch a player
     viewOnly = false;
@@ -26,7 +27,7 @@ export default abstract class ClientSocket {
 
     buffer(data: Buffer) {
         if (data.length + this.in.pos > this.in.length) {
-            this.close();
+            this.terminate();
             return;
         }
 
