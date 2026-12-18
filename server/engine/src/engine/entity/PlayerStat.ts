@@ -52,13 +52,16 @@ export const PlayerStatNameMap: Map<number, string> = new Map(
 
 export const PlayerStatEnabled = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, false, true];
 
-// 99 in every enabled stat (19 stats: 1881)
-export const MAX_TOTAL_LEVEL = PlayerStatEnabled.filter(Boolean).length * 99;
+// rs-speedrun totals leave out Slayer (enabled upstream in rev 291) so run times stay
+// comparable with runs made before it existed: 99 in the other 19 stats is 1881.
+const RunTotalStat = PlayerStatEnabled.map((enabled, stat) => enabled && stat !== PlayerStat.SLAYER);
+
+export const MAX_TOTAL_LEVEL = RunTotalStat.filter(Boolean).length * 99;
 
 export function totalLevel(baseLevels: ArrayLike<number>): number {
     let total = 0;
     for (let stat = 0; stat < baseLevels.length; stat++) {
-        if (PlayerStatEnabled[stat]) {
+        if (RunTotalStat[stat]) {
             total += baseLevels[stat];
         }
     }
