@@ -198,6 +198,8 @@ class World {
     // browser client drops the connection after 15s of silence and the lite
     // client after about 60s.
     paused: boolean = false;
+    // cycles run while paused, so the world watchdog can tell a paused loop from a stalled one
+    pausedCycles: number = 0;
     private lastPauseKeepalive: number = 0;
     // rs-speedrun: total level that ends the run (0 = never), and the result once reached
     readonly stopAtTotalLevel: number =
@@ -701,6 +703,7 @@ class World {
     // rs-speedrun: a tick that does nothing but keep clients connected.
     // Client input stays queued on the socket and is processed after resume.
     private pausedCycle(): void {
+        this.pausedCycles++;
         const now: number = Date.now();
         if (now - this.lastPauseKeepalive >= 1000) {
             this.lastPauseKeepalive = now;

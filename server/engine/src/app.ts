@@ -41,7 +41,8 @@ if (Environment.easyStartup) {
 }
 
 await World.start();
-startWorldWatchdog(() => World.currentTick);
+// rs-speedrun: currentTick stands still while paused, so paused cycles count as progress too
+startWorldWatchdog(() => World.currentTick + World.pausedCycles);
 
 const tcpServer = new TcpServer();
 tcpServer.start();
